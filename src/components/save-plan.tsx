@@ -12,7 +12,7 @@ export function SavePlan({ plan, onSaved }: { plan: Plan; onSaved: () => void })
   async function save() {
     setBusy(true); setError(""); setNeedsAuth(false);
     try {
-      const data = await api<{ id: string }>("/api/goals", { method: "POST", body: JSON.stringify({ goal: plan.goal, targetDate: plan.targetDate, minutes: plan.minutes, startDate: plan.tasks[0].suggestedDate }) });
+      const data = await api<{ id: string }>("/api/goals", { method: "POST", body: JSON.stringify({ goal: plan.goal, targetDate: plan.targetDate, minutes: plan.minutes, startDate: plan.startDate ?? plan.tasks[0].suggestedDate, ...(plan.planToken ? { planToken: plan.planToken } : {}) }) });
       setSavedId(data.id);
       onSaved();
     } catch (error) {

@@ -15,6 +15,10 @@ export async function PATCH(request: Request, context: Context) {
     const id = idSchema.parse((await context.params).id);
     const input = await body(request, updateGoalSchema);
     const { client, user } = await requireUser();
+    if (input.deadline) {
+      const current = await readGoal(client, user.id, id);
+      if (current.tasks.some(task => task.due_date > input.deadline!)) throw new ApiError(400, "The deadline cannot be earlier than an existing task date. Task dates are not rescheduled by this edit.");
+    }
     const { data, error } = await client.from("goals").update(input).eq("id", id).eq("user_id", user.id).select("id").maybeSingle();
     databaseError(error);
     if (!data) throw new ApiError(404, "Goal not found.");

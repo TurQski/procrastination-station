@@ -72,3 +72,32 @@ describe("authenticated CRUD route contracts", () => {
     expect(response.status).toBe(403); expect(requireUser).not.toHaveBeenCalled();
   });
 });
+
+// Signed plans must survive saving exactly; they must never silently become templates.
+describe("saving reviewed AI plans", () => {
+  it("persists the exact user-bound AI tasks through the existing transaction", async () => {
+    vi.stubEnv("PLAN_SIGNING_SECRET", "test-only-signing-secret-not-real-credentials");
+    const { signPlan } = await import("@/lib/server/plan-token");
+    const today = new Date().toISOString().slice(0, 10);
+    const tasks = Array.from({length:5}, (_, i) => ({title:`Write portfolio section ${i+1}`, description:"Draft a specific section for this portfolio website.", minutes:12, suggestedDate:today}));
+    const plan = {goal:"Build my portfolio website",targetDate:today,minutes:60,tasks,source:"ai" as const,startDate:today};
+    const rpc=vi.fn().mockResolvedValue({data:id,error:null});authenticate(chain(null),rpc);
+    const response=await POST(req("POST",{goal:plan.goal,targetDate:today,startDate:today,minutes:60,planToken:signPlan(plan,"owner-a",today)}));
+    expect(response.status).toBe(201);
+    expect(rpc.mock.calls[0][1].p_tasks).toEqual(tasks.map(task=>({title:task.title,description:task.description,estimated_minutes:task.minutes,due_date:task.suggestedDate})));
+    expect(rpc.mock.calls[0][1].p_description).toContain("AI-generated suggestions");
+  });
+  it("rejects another user's signed plan before any database write", async () => {
+    vi.stubEnv("PLAN_SIGNING_SECRET", "test-only-signing-secret-not-real-credentials");
+    const { signPlan }=await import("@/lib/server/plan-token");const today=new Date().toISOString().slice(0,10);
+    const plan={goal:"Build my portfolio website",targetDate:today,minutes:60,source:"ai" as const,startDate:today,tasks:Array.from({length:5},(_,i)=>({title:`Portfolio task ${i+1}`,description:"Work on a concrete portfolio website section.",minutes:12,suggestedDate:today}))};
+    const rpc=vi.fn();authenticate(chain(null),rpc);
+    expect((await POST(req("POST",{goal:plan.goal,targetDate:today,startDate:today,minutes:60,planToken:signPlan(plan,"other-owner",today)}))).status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  it("rejects a goal deadline earlier than an existing task, without changing progress", async()=>{
+    const query=chain({id,tasks:[{due_date:"2026-12-10",completed:true}]});authenticate(query);
+    expect((await PATCH(req("PATCH",{deadline:"2026-12-09"}),context)).status).toBe(400);
+    expect(query.update).not.toHaveBeenCalled();
+  });
+});

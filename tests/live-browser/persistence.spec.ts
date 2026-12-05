@@ -82,10 +82,31 @@ test("live password sign-in, refresh persistence, progress, sign-out, isolation,
     expect(
       await page.evaluate(() => document.cookie.includes("auth-token")),
     ).toBe(false);
+    if (page.url().startsWith("https://")) {
+      expect(sessionCookies.every(cookie => cookie.secure)).toBe(true);
+    }
     await page.goto("/");
     await capture("homepage");
     await page.locator("#goal").fill(title);
     await page.getByRole("button", { name: "Find my first step" }).click();
+    let generatedPlan: { tasks: { title: string; description: string; minutes: number; suggestedDate: string }[]; targetDate: string } | undefined;
+    if (process.env.RUN_LIVE_AI === "true") {
+      const generatedResponse = page.waitForResponse(
+        (response) => response.url().endsWith("/api/plans") && response.request().method() === "POST",
+      );
+      await page.getByRole("button", { name: "Personalize with AI" }).click();
+      const response = await generatedResponse;
+      expect(response.status()).toBe(200);
+      const result = await response.json();
+      expect(result.plan.source).toBe("ai");
+      generatedPlan = result.plan;
+      await expect(
+        page.getByText("AI-generated plan", { exact: true }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(
+        page.getByText(/no external research was performed/),
+      ).toBeVisible();
+    }
     await page.getByRole("button", { name: "Save to my goals" }).click();
     const savedLink = page.getByRole("link", { name: /Open saved goal/ });
     await expect(savedLink).toBeVisible();
@@ -97,6 +118,38 @@ test("live password sign-in, refresh persistence, progress, sign-out, isolation,
     await page.reload();
     await expect(
       page.getByRole("heading", { level: 1, name: title }),
+    ).toBeVisible();
+    if (generatedPlan) {
+      const response = await page.request.get(`/api/goals/${goalPath.split("/").pop()}`);
+      expect(response.status()).toBe(200);
+      const { goal } = await response.json();
+      expect(goal.deadline).toBe(generatedPlan.targetDate);
+      expect(goal.tasks.map((task: { title: string; description: string; estimated_minutes: number; due_date: string }) => ({
+        title: task.title, description: task.description, minutes: task.estimated_minutes, suggestedDate: task.due_date,
+      }))).toEqual(generatedPlan.tasks);
+    }
+    await page.getByRole("button", { name: "Edit goal", exact: true }).click();
+    await page
+      .getByLabel("Description", { exact: true })
+      .fill("Disposable final-sprint edit verification.");
+    const editResponse = page.waitForResponse(
+      (response) => response.url().endsWith(`/api/goals/${goalPath.split("/").pop()}`) && response.request().method() === "PATCH",
+    );
+    await page
+      .getByRole("button", { name: "Save changes", exact: true })
+      .click();
+    expect((await editResponse).status()).toBe(200);
+    await expect(page.getByLabel("Description", { exact: true })).toHaveCount(0);
+    await expect(
+      page.getByText("Disposable final-sprint edit verification.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByText("Disposable final-sprint edit verification.", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(page.getByRole("checkbox")).toHaveCount(5);
     await page.getByRole("checkbox").first().click();
@@ -127,39 +180,22 @@ test("live password sign-in, refresh persistence, progress, sign-out, isolation,
       ),
     ).toBe(true);
     await capture("dashboard");
-    const dashboardTask = await page
-      .getByRole("checkbox")
-      .first()
-      .locator("xpath=..")
-      .locator("strong")
-      .textContent();
-    await page.getByRole("checkbox").first().click();
-    await expect(
-      page.getByRole("img", { name: "Overall progress: 40% complete" }),
-    ).toBeVisible();
+    // Scope every dashboard mutation to this run's disposable goal.
+    await page.getByRole("button", { name: "Tasks", exact: true }).first().click();
+    const disposableTasks = page.locator("label").filter({ hasText: title }).getByRole("checkbox");
+    await expect(disposableTasks).toHaveCount(5);
+    const taskTitle = await disposableTasks.nth(1).locator("xpath=..").locator("strong").innerText();
+    const dashboardTask = page.locator("label").filter({ hasText: title })
+      .filter({ has: page.getByText(taskTitle, { exact: true }) }).getByRole("checkbox");
+    await dashboardTask.click();
+    await expect(dashboardTask).toBeChecked();
     await page.reload();
-    await expect(
-      page.getByRole("img", { name: "Overall progress: 40% complete" }),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Tasks", exact: true })
-      .first()
-      .click();
-    const completedTask = page
-      .getByRole("checkbox", {
-        name: new RegExp(dashboardTask!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
-      })
-      .first();
-    await expect(completedTask).toBeChecked();
-    await completedTask.click();
-    await expect(completedTask).not.toBeChecked();
-    await expect(
-      page.getByRole("heading", { name: "Your next small steps" }),
-    ).toBeVisible();
-    await page.reload();
-    await expect(
-      page.getByRole("img", { name: "Overall progress: 20% complete" }),
-    ).toBeVisible();
+    await page.getByRole("button", { name: "Tasks", exact: true }).first().click();
+    await expect(dashboardTask).toBeChecked();
+    await dashboardTask.click();
+    await expect(dashboardTask).not.toBeChecked();
+    await page.goto(goalPath);
+    await expect(page.getByText("20%", { exact: true })).toBeVisible();
     await signOut();
     await page.goto(goalPath);
     await signIn("B");
@@ -206,25 +242,30 @@ test("live password sign-in, refresh persistence, progress, sign-out, isolation,
     ).toBe(404);
     await signOut();
   } finally {
-    // Clean up only this uniquely named disposable goal if a UI assertion failed.
-    const cleanup = createClient(
-      process.env.SUPABASE_URL!,
-      process.env.SUPABASE_PUBLISHABLE_KEY!,
-      { auth: { persistSession: false, autoRefreshToken: false } },
-    );
-    const login = await cleanup.auth.signInWithPassword({
-      email: process.env.SUPABASE_TEST_USER_A_EMAIL!,
-      password: process.env.SUPABASE_TEST_USER_A_PASSWORD!,
-    });
-    if (login.error)
-      throw new Error(
-        "Live browser cleanup could not authenticate the test account.",
+    if (goalPath) {
+      // Clean up only this uniquely named disposable goal if a UI assertion failed.
+      const cleanup = createClient(
+        process.env.SUPABASE_URL!,
+        process.env.SUPABASE_PUBLISHABLE_KEY!,
+        { auth: { persistSession: false, autoRefreshToken: false } },
       );
-    const removed = await cleanup.from("goals").delete().eq("title", title);
-    await cleanup.auth.signOut({ scope: "local" });
-    if (removed.error)
-      throw new Error(
-        "Disposable browser goal cleanup failed; review the development database.",
-      );
+      const login = await cleanup.auth.signInWithPassword({
+        email: process.env.SUPABASE_TEST_USER_A_EMAIL!,
+        password: process.env.SUPABASE_TEST_USER_A_PASSWORD!,
+      });
+      if (login.error)
+        throw new Error(
+          "Live browser cleanup could not authenticate the test account.",
+        );
+      const removed = await cleanup
+        .from("goals")
+        .delete()
+        .eq("id", goalPath.split("/").pop()!);
+      await cleanup.auth.signOut({ scope: "local" });
+      if (removed.error)
+        throw new Error(
+          "Disposable browser goal cleanup failed; review the development database.",
+        );
+    }
   }
 });

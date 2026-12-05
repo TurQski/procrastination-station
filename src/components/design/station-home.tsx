@@ -19,6 +19,7 @@ import {
   type Plan,
 } from "@/lib/planner";
 import { SavePlan } from "@/components/save-plan";
+import { PersonalizePlan } from "@/components/personalize-plan";
 
 export function StationHome() {
   const [goal, setGoal] = useState("");
@@ -29,6 +30,7 @@ export function StationHome() {
   const [saved, setSaved] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [needsUpdate, setNeedsUpdate] = useState(false);
+  const [planningMessage, setPlanningMessage] = useState("");
   const generated = result !== null;
   const plan = result?.goal || "Launch my personal website";
   function createPlan(date = targetDate, effort = minutes) {
@@ -46,6 +48,7 @@ export function StationHome() {
       return;
     }
     setResult(next.plan);
+    setPlanningMessage("");
     setError("");
     setSaved(false);
     setNeedsUpdate(false);
@@ -275,9 +278,12 @@ export function StationHome() {
               ))}
             </ol>
             <p className="small-hint">
-              A rule-based starting plan. Sign in and save to keep it; this
-              preview disappears on refresh.
+              {planningMessage ||
+                "A rule-based starting plan. Sign in and save to keep it; this preview disappears on refresh."}
             </p>
+            <span className="plan-method">
+              {result.source === "ai" ? "AI-generated plan" : "Rule-based plan"}
+            </span>
             {error && (
               <p className="field-error" role="alert">
                 {error}
@@ -293,11 +299,23 @@ export function StationHome() {
                 </button>
               </div>
             ) : (
-              <SavePlan
-                key={generation}
-                plan={result}
-                onSaved={() => setSaved(true)}
-              />
+              <>
+                <PersonalizePlan
+                  key={`ai-${generation}`}
+                  plan={result}
+                  onGenerated={(response) => {
+                    setResult(response.plan);
+                    setPlanningMessage(response.message);
+                    setSaved(false);
+                    setGeneration((value) => value + 1);
+                  }}
+                />
+                <SavePlan
+                  key={generation}
+                  plan={result}
+                  onSaved={() => setSaved(true)}
+                />
+              </>
             )}
           </section>
         )}

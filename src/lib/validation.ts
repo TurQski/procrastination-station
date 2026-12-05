@@ -3,13 +3,13 @@ const date = z.iso.date();
 export const idSchema = z.uuid();
 export const emailSchema = z.object({ email: z.email().max(254).transform((value) => value.toLowerCase()) }).strict();
 export const passwordSchema = emailSchema.extend({ password: z.string().min(1, "Enter your password.").max(4096) });
-export const createGoalSchema = z.object({
+export const planningInputSchema = z.object({
   goal: z.string().trim().min(8).max(240),
-  description: z.string().trim().max(4000).default(""),
   targetDate: date,
   startDate: date,
   minutes: z.number().int().min(15).max(600),
 }).strict();
+export const createGoalSchema = planningInputSchema.extend({ description: z.string().trim().max(4000).default(""), planToken: z.string().min(1).max(12000).optional() });
 export const updateGoalSchema = z.object({
   title: z.string().trim().min(8).max(240).optional(),
   description: z.string().trim().max(4000).optional(),

@@ -1,3 +1,5 @@
+December 5 status: October deployment completed at commit 176f299. Historical pending-deployment statements below are superseded. See [FINAL-SPRINT.md](FINAL-SPRINT.md) for current code, configuration and verification blockers.
+
 # Increment 2 - persistence, authentication, and dashboard
 
 Updated October 18, 2026. Branch: feat/persistence-auth-dashboard.

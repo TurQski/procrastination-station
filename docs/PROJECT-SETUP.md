@@ -1,3 +1,5 @@
+Historical initial-setup snapshot. Production was released at commit 176f299 in October. Current December 5 status and blockers are documented in [FINAL-SPRINT.md](FINAL-SPRINT.md).
+
 # Procrastination Station — Project Setup
 
 Repository: https://github.com/TurQski/procrastination-station

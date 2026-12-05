@@ -1,3 +1,5 @@
+December 5 status: October deployment completed at commit 176f299. Historical pending-deployment statements below are superseded. See [FINAL-SPRINT.md](FINAL-SPRINT.md) for current code, configuration and verification blockers.
+
 # Development — Increment 2
 
 The selected stack is Next.js App Router / TypeScript / Tailwind, Supabase PostgreSQL and Auth, server-side Next.js route handlers, Vercel, and GitHub Actions.

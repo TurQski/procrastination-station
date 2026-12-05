@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/server/supabase";
 import { createGoalSchema, currentPlanningDate } from "@/lib/validation";
 import { generatePlan } from "@/lib/planner";
 import { databaseError, goalSelection } from "@/lib/server/goals";
+import { verifyPlan } from "@/lib/server/plan-token";
 export async function GET() {
   return handle(async () => {
     const { client, user } = await requireUser();
@@ -14,13 +15,14 @@ export async function GET() {
 export async function POST(request: Request) {
   return handle(async () => {
     const input = await body(request, createGoalSchema);
-    const { client } = await requireUser();
+    const { client, user } = await requireUser();
     if (!currentPlanningDate(input.startDate)) throw new ApiError(400, "This preview is out of date. Generate a new plan before saving.");
     const result = generatePlan(input, input.startDate);
     if (!result.ok) throw new ApiError(400, Object.values(result.errors)[0] || "Invalid plan.");
+    const plan = input.planToken ? verifyPlan(input.planToken, user.id, input) : result.plan;
     const { data, error } = await client.rpc("create_goal_plan", {
-      p_title: result.plan.goal, p_description: input.description, p_deadline: result.plan.targetDate,
-      p_tasks: result.plan.tasks.map((task) => ({ title: task.title, description: task.description, estimated_minutes: task.minutes, due_date: task.suggestedDate })),
+      p_title: plan.goal, p_description: input.planToken ? ["Planning method: AI-generated suggestions (not external research).", input.description].filter(Boolean).join("\n\n").slice(0, 4000) : input.description, p_deadline: plan.targetDate,
+      p_tasks: plan.tasks.map((task) => ({ title: task.title, description: task.description, estimated_minutes: task.minutes, due_date: task.suggestedDate })),
     });
     databaseError(error);
     if (!data) throw new ApiError(503, "The goal could not be saved.");

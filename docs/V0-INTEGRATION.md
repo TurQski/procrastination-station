@@ -1,3 +1,5 @@
+December 5 status: October deployment completed at commit 176f299. Historical pending-deployment statements below are superseded. See [FINAL-SPRINT.md](FINAL-SPRINT.md) for current code, configuration and verification blockers.
+
 # v0 interface integration
 
 Updated October 19, 2026. Branch: feat/v0-dashboard-integration. Based on verified MVP commit 7118182. Feature-branch commit/push approved after review. Main merge and production deployment remain unapproved.
