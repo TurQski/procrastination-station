@@ -94,9 +94,9 @@ describe("bounded server-side AI generation", () => {
   });
   it("caps attempts for the same user on one instance without retries", async () => {
     fetcher.mockImplementation(async () => provider());
-    for (let i = 0; i < 5; i++) await personalize(input, "limited-user");
+    for (let i = 0; i < 50; i++) await personalize(input, "limited-user");
     const result = await personalize(input, "limited-user");
-    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(fetcher).toHaveBeenCalledTimes(50);
     expect(result.message).toMatch(/rate limited/);
   });
 });

@@ -23,9 +23,9 @@ function reserve(userId: string): (() => void) | null {
     busy: false,
   };
   if (
-    user.count >= 5 ||
+    user.count >= 50 ||
     user.busy ||
-    total.count >= 20 ||
+    total.count >= 60 ||
     total.busy >= 2 ||
     usage.size >= 5000
   )
