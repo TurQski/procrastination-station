@@ -5,7 +5,7 @@ export type Task = {
 };
 export type Goal = {
   id: string; user_id: string; title: string; description: string;
-  deadline: string; created_at: string; updated_at: string; tasks: Task[];
+  deadline: string; created_at: string; updated_at: string; tasks: Task[]; roadmap?: unknown;
 };
 export function progress(tasks: Pick<Task, "completed">[]): number {
   return tasks.length ? Math.round(tasks.filter((task) => task.completed).length / tasks.length * 100) : 0;

@@ -1,7 +1,7 @@
 export type GoalInput = { goal: string; targetDate: string; minutes: number };
 export type FieldErrors = Partial<Record<keyof GoalInput, string>>;
 export type PlanTask = { title: string; description: string; minutes: number; suggestedDate: string };
-export type Plan = { goal: string; targetDate: string; minutes: number; tasks: PlanTask[]; source?: "ai" | "deterministic"; planToken?: string; startDate?: string };
+export type Plan = { goal: string; targetDate: string; minutes: number; tasks: PlanTask[]; source?: "ai" | "deterministic"; planToken?: string; startDate?: string; roadmap?: import("./roadmap").Roadmap };
 export type PlanResult = { ok: true; plan: Plan } | { ok: false; errors: FieldErrors };
 const DAY = 86_400_000;
 

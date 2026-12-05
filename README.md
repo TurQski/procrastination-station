@@ -21,4 +21,6 @@ The MVP signs in existing confirmed accounts with passwords; public signup is cl
 
 Interface integration: see [v0 integration notes](docs/V0-INTEGRATION.md) for the preserved homepage, real-data My Momentum dashboard, weekly-history empty state, and verification details.
 
-Production: https://procrastination-station-rho.vercel.app (last released commit 176f299). Final submission/video checklist: [FINAL-SUBMISSION.md](docs/FINAL-SUBMISSION.md). New AI configuration is optional until verified; without it, the labelled deterministic planner remains available.
+Production: https://procrastination-station-rho.vercel.app (last released commit 7b5747f). Final submission/video checklist: [FINAL-SUBMISSION.md](docs/FINAL-SUBMISSION.md). New AI configuration is optional until verified; without it, the labelled deterministic planner remains available.
+
+Adaptive planning is under development on feat/adaptive-ai-planning. See [implementation and isolated database setup](docs/ADAPTIVE-PLANNING.md). The migration and real persistence are verified in the separate development project; production migration and release approval remain pending.

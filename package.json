@@ -15,8 +15,11 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:e2e:live": "playwright test --config playwright.live.config.ts",
+    "test:e2e:dev": "playwright test --config playwright.development.config.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
-    "test:integration": "vitest run --config vitest.integration.config.mts"
+    "test:integration": "vitest run --config vitest.integration.config.mts",
+    "test:integration:dev": "vitest run --config vitest.development.config.mts",
+    "test:ai": "vitest run --config vitest.ai.config.mts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

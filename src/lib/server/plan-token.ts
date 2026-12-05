@@ -5,6 +5,7 @@ import { ApiError } from "./http";
 import type { Plan } from "@/lib/planner";
 import { generatedTasksSchema, validateGeneratedTasks } from "@/lib/ai-plan";
 import { planningInputSchema } from "@/lib/validation";
+import { roadmapSchema, roadmapTaskSchema, validateRoadmap } from "@/lib/roadmap";
 
 function secret() {
   const value = process.env.PLAN_SIGNING_SECRET;
@@ -32,7 +33,7 @@ export function signPlan(plan: Plan, userId: string, startDate: string) {
 }
 const envelopeSchema = z
   .object({
-    plan: z
+    plan: z.union([z
       .object({
         goal: z.string().min(8).max(240),
         targetDate: z.iso.date(),
@@ -41,7 +42,12 @@ const envelopeSchema = z
         source: z.literal("ai"),
         startDate: z.iso.date(),
       })
-      .strict(),
+      .strict(), z.object({
+        goal: z.string().min(8).max(240), targetDate: z.iso.date(),
+        minutes: z.number().int().min(15).max(600),
+        tasks: z.array(roadmapTaskSchema).min(3).max(24),
+        source: z.literal("ai"), startDate: z.iso.date(), roadmap: roadmapSchema,
+      }).strict()]),
     userId: z.string(),
     startDate: z.iso.date(),
     expires: z.number().int(),
@@ -81,11 +87,12 @@ export function verifyPlan(
       record.plan.minutes !== input.minutes
     )
       throw new Error();
-    validateGeneratedTasks(
-      { tasks: record.plan.tasks },
-      input,
-      input.startDate,
-    );
+    if ("roadmap" in record.plan) {
+      const { context, ...metadata } = record.plan.roadmap;
+      validateRoadmap({ tasks: record.plan.tasks, roadmap: metadata }, { ...input, context });
+    } else {
+      validateGeneratedTasks({ tasks: record.plan.tasks }, input, input.startDate);
+    }
     return record.plan;
   } catch {
     throw new ApiError(

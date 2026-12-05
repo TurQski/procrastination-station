@@ -6,6 +6,7 @@ import { ApiError } from "@/lib/server/http";
 import { GET, POST } from "./route";
 import { GET as getGoal, PATCH, DELETE } from "./[id]/route";
 import { PATCH as patchTask } from "../tasks/[id]/route";
+import { roadmapFixture } from "../../../../tests/fixtures/adaptive";
 const id = "a1c401f9-1dcc-452f-b2c0-f1c42f3c5534";
 const context = { params: Promise.resolve({ id }) };
 // These are isolated handler contract tests, not a mock persistence implementation.
@@ -75,6 +76,20 @@ describe("authenticated CRUD route contracts", () => {
 
 // Signed plans must survive saving exactly; they must never silently become templates.
 describe("saving reviewed AI plans", () => {
+  it("saves every roadmap field and task through the new transaction without replacing them", async () => {
+    vi.stubEnv("PLAN_SIGNING_SECRET", "test-only-signing-secret-not-real-credentials");
+    const { signPlan } = await import("@/lib/server/plan-token");
+    const { input, tasks, roadmap } = roadmapFixture(9, new Date().toISOString().slice(0, 10));
+    const plan = { goal: input.goal, targetDate: input.targetDate, startDate: input.startDate, minutes: input.minutes, tasks, roadmap: { ...roadmap, context: input.context }, source: "ai" as const };
+    const rpc = vi.fn().mockResolvedValue({ data: id, error: null }); authenticate(chain(null), rpc);
+    const response = await POST(req("POST", { goal: input.goal, targetDate: input.targetDate, startDate: input.startDate, minutes: input.minutes, planToken: signPlan(plan, "owner-a", input.startDate) }));
+    expect(response.status).toBe(201);
+    expect(rpc).toHaveBeenCalledWith("create_goal_roadmap", expect.objectContaining({ p_roadmap: plan.roadmap, p_tasks: tasks.map(task => ({ title: task.title, description: task.description, estimated_minutes: task.minutes, due_date: task.suggestedDate })) }));
+    rpc.mockResolvedValue({ data: null, error: { code: "PGRST202" } });
+    const missing = await POST(req("POST", { goal: input.goal, targetDate: input.targetDate, startDate: input.startDate, minutes: input.minutes, planToken: signPlan(plan, "owner-a", input.startDate) }));
+    expect(missing.status).toBe(503); expect(await missing.json()).toEqual({ error: expect.stringContaining("not been replaced") });
+    expect(rpc.mock.calls.every(call => call[0] === "create_goal_roadmap")).toBe(true);
+  });
   it("persists the exact user-bound AI tasks through the existing transaction", async () => {
     vi.stubEnv("PLAN_SIGNING_SECRET", "test-only-signing-secret-not-real-credentials");
     const { signPlan } = await import("@/lib/server/plan-token");
@@ -98,6 +113,11 @@ describe("saving reviewed AI plans", () => {
   it("rejects a goal deadline earlier than an existing task, without changing progress", async()=>{
     const query=chain({id,tasks:[{due_date:"2026-12-10",completed:true}]});authenticate(query);
     expect((await PATCH(req("PATCH",{deadline:"2026-12-09"}),context)).status).toBe(400);
+    expect(query.update).not.toHaveBeenCalled();
+  });
+  it("rejects roadmap replacement through ordinary goal editing", async () => {
+    const query = chain(null); authenticate(query);
+    expect((await PATCH(req("PATCH", { description: "Edited", roadmap: { version: 2 } }), context)).status).toBe(400);
     expect(query.update).not.toHaveBeenCalled();
   });
 });

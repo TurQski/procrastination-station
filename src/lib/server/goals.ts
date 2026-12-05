@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "./http";
 import type { Goal } from "@/lib/models";
-export const goalSelection = "id,user_id,title,description,deadline,created_at,updated_at,tasks(id,goal_id,title,description,estimated_minutes,due_date,position,completed,created_at)";
+export const goalSelection = "id,user_id,title,description,deadline,roadmap,created_at,updated_at,tasks(id,goal_id,title,description,estimated_minutes,due_date,position,completed,created_at)";
 export function databaseError(error: { code?: string } | null) {
   if (!error) return;
   if (error.code === "42501") throw new ApiError(403, "You don’t have permission to make that change.");

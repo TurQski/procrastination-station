@@ -11,7 +11,7 @@ const usage = new Map<
   { count: number; reset: number; busy: boolean }
 >();
 let total = { count: 0, reset: 0, busy: 0 };
-function reserve(userId: string): (() => void) | null {
+export function reserve(userId: string): (() => void) | null {
   const now = Date.now();
   for (const [id, value] of usage)
     if (value.reset <= now && !value.busy) usage.delete(id);
@@ -94,7 +94,7 @@ const providerResponse = z.object({
           .array(
             z.object({
               type: z.string(),
-              text: z.string().max(12_000).optional(),
+              text: z.string().max(48_000).optional(),
             }),
           )
           .optional(),
@@ -102,6 +102,20 @@ const providerResponse = z.object({
     )
     .max(12),
 });
+// Shared by analysis and roadmap generation so both spend from the same limits.
+export async function structuredRequest(instructions: string, input: unknown, schema: unknown, maxTokens: number) {
+  const response = await fetch("https://api.openai.com/v1/responses", {
+    method: "POST", cache: "no-store", signal: AbortSignal.timeout(25_000),
+    headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: process.env.OPENAI_MODEL || "gpt-4.1-mini", store: false,
+      max_output_tokens: maxTokens, instructions, input: JSON.stringify(input),
+      text: { format: { type: "json_schema", name: "adaptive_plan", strict: true, schema } } }),
+  });
+  const result = providerResponse.parse(await boundedJSON(response));
+  const content = result.output.filter(item => item.type === "message").flatMap(item => item.content ?? []);
+  if (content.some(item => item.type === "refusal")) throw new Error("Declined");
+  return JSON.parse(content.filter(item => item.type === "output_text").map(item => item.text ?? "").join(""));
+}
 export async function personalize(
   input: z.infer<typeof planningInputSchema>,
   userId: string,

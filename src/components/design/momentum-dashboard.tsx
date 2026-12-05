@@ -38,6 +38,7 @@ import {
   type DailyActivity,
 } from "@/lib/momentum";
 import { localDateString } from "@/lib/planner";
+import { readRoadmap, scopeLabels } from "@/lib/roadmap";
 import s from "./momentum-dashboard.module.css";
 
 export function ProgressRing({
@@ -496,6 +497,7 @@ function MomentumWorkspace({
                         {goals.length ? (
                           <div className={s.goals}>
                             {goals.map((g, i) => {
+                              const roadmap = readRoadmap(g.roadmap, g.tasks.length);
                               const Icon = icons[i % icons.length];
                               const count = g.tasks.filter(
                                 (task) => task.completed,
@@ -521,7 +523,7 @@ function MomentumWorkspace({
                                     />
                                   </div>
                                   <span className={s.category}>
-                                    Personal goal
+                                    {roadmap ? scopeLabels[roadmap.scope] + " · " + roadmap.phases.length + " phases" : "Personal goal"}
                                   </span>
                                   <h3>
                                     <Link href={"/dashboard/" + g.id}>

@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Plan } from "../../src/lib/planner";
 
 // Opt-in only. Never record credentials, traces, cookies, or sessions.
 // Optional visual captures are restricted to empty forms and post-authentication pages.
@@ -10,7 +11,12 @@ test("live password sign-in, refresh persistence, progress, sign-out, isolation,
   page,
   context,
 }, testInfo) => {
-  const title = `Build my personal website · ${randomUUID().slice(0, 6)}`;
+  const adaptiveDevelopment = process.env.ADAPTIVE_DEV_SCENARIOS === "true";
+  const longGoal = adaptiveDevelopment && testInfo.project.name.startsWith("desktop");
+  const title = `${longGoal ? "Learn Python and build a portfolio over six months" : adaptiveDevelopment ? "Finish my database homework tonight" : "Build my personal website"} · ${randomUUID().slice(0, 6)}`;
+  const details = longGoal
+    ? "I am a beginner with basic HTML experience. Build two small Python projects and a simple portfolio webpage over six months. I can work 60 minutes a day, three days per week. Treat future dates as review checkpoints."
+    : "Finish four remaining database homework SQL queries using JOIN and GROUP BY; test them with the instructor sample rows and upload the .sql file tonight. The first six queries are already done. I have 120 minutes available today.";
   let goalPath = "";
   async function capture(name: string) {
     if (!process.env.VISUAL_REVIEW_DIR) return;
@@ -89,16 +95,33 @@ test("live password sign-in, refresh persistence, progress, sign-out, isolation,
     await capture("homepage");
     await page.locator("#goal").fill(title);
     await page.getByRole("button", { name: "Find my first step" }).click();
-    let generatedPlan: { tasks: { title: string; description: string; minutes: number; suggestedDate: string }[]; targetDate: string } | undefined;
+    let generatedPlan: Plan | undefined;
     if (process.env.RUN_LIVE_AI === "true") {
+      if (adaptiveDevelopment) {
+        await page.getByText("Add planning details (optional)").click();
+        await page.getByLabel("Experience, constraints and what done looks like").fill(details);
+        await page.getByLabel("Minutes available per day (optional)").fill(longGoal ? "60" : "120");
+        if (longGoal) await page.getByLabel("Days per week (optional)").fill("3");
+      }
       const generatedResponse = page.waitForResponse(
-        (response) => response.url().endsWith("/api/plans") && response.request().method() === "POST",
+        (response) => response.url().endsWith("/api/plans/roadmap") && response.request().method() === "POST",
       );
       await page.getByRole("button", { name: "Personalize with AI" }).click();
+      await expect(page.getByRole("button", { name: "Generate my roadmap" })).toBeVisible({ timeout: 30_000 });
+      const skip = page.getByRole("button", { name: "Skip questions" });
+      if (await skip.count()) await skip.click(); else await page.getByRole("button", { name: "Generate my roadmap" }).click();
       const response = await generatedResponse;
       expect(response.status()).toBe(200);
       const result = await response.json();
       expect(result.plan.source).toBe("ai");
+      if (adaptiveDevelopment) {
+        expect(result.plan.roadmap.version).toBe(2);
+        expect(result.plan.roadmap.scope).toBe(longGoal ? "long_term" : "quick_task");
+        expect(result.plan.tasks.length).toBeGreaterThanOrEqual(3);
+        expect(result.plan.tasks.length).toBeLessThanOrEqual(24);
+        if (longGoal) expect(result.plan.roadmap.phases.length).toBeGreaterThanOrEqual(2);
+        expect(result.plan.roadmap.context.details).toBe(details);
+      }
       generatedPlan = result.plan;
       await expect(
         page.getByText("AI-generated plan", { exact: true }),
@@ -107,6 +130,8 @@ test("live password sign-in, refresh persistence, progress, sign-out, isolation,
         page.getByText(/no external research was performed/),
       ).toBeVisible();
     }
+    const taskCount = generatedPlan?.tasks.length ?? 5;
+    const oneTaskProgress = Math.round(100 / taskCount) + "%";
     await page.getByRole("button", { name: "Save to my goals" }).click();
     const savedLink = page.getByRole("link", { name: /Open saved goal/ });
     await expect(savedLink).toBeVisible();
@@ -124,6 +149,7 @@ test("live password sign-in, refresh persistence, progress, sign-out, isolation,
       expect(response.status()).toBe(200);
       const { goal } = await response.json();
       expect(goal.deadline).toBe(generatedPlan.targetDate);
+      expect(goal.roadmap).toEqual(generatedPlan.roadmap);
       expect(goal.tasks.map((task: { title: string; description: string; estimated_minutes: number; due_date: string }) => ({
         title: task.title, description: task.description, minutes: task.estimated_minutes, suggestedDate: task.due_date,
       }))).toEqual(generatedPlan.tasks);
@@ -145,25 +171,41 @@ test("live password sign-in, refresh persistence, progress, sign-out, isolation,
         exact: true,
       }),
     ).toBeVisible();
+    if (generatedPlan?.roadmap) {
+      const refreshed = await page.request.get(`/api/goals/${goalPath.split("/").pop()}`);
+      expect((await refreshed.json()).goal.roadmap).toEqual(generatedPlan.roadmap);
+    }
     await page.reload();
     await expect(
       page.getByText("Disposable final-sprint edit verification.", {
         exact: true,
       }),
     ).toBeVisible();
-    await expect(page.getByRole("checkbox")).toHaveCount(5);
+    // Keep the locator set stable: opening a phase removes it from :not([open]).
+    for (const phase of await page.locator("details.roadmap-phase").all()) {
+      if (await phase.getAttribute("open") === null) await phase.locator("summary").first().click();
+    }
+    if (generatedPlan?.roadmap) {
+      await expect(page.locator("details.roadmap-phase")).toHaveCount(generatedPlan.roadmap.phases.length);
+      const afterRefresh = await page.request.get(`/api/goals/${goalPath.split("/").pop()}`);
+      const persisted = (await afterRefresh.json()).goal;
+      expect(persisted.roadmap).toEqual(generatedPlan.roadmap);
+      expect(persisted.deadline).toBe(generatedPlan.targetDate);
+      expect(persisted.tasks.map((task: { title: string; description: string; estimated_minutes: number; due_date: string }) => ({ title: task.title, description: task.description, minutes: task.estimated_minutes, suggestedDate: task.due_date }))).toEqual(generatedPlan.tasks);
+    }
+    await expect(page.getByRole("checkbox")).toHaveCount(taskCount);
     await page.getByRole("checkbox").first().click();
-    await expect(page.getByText("20%", { exact: true })).toBeVisible();
+    await expect(page.getByText(oneTaskProgress, { exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("checkbox").first()).toBeChecked();
-    await expect(page.getByText("20%", { exact: true })).toBeVisible();
+    await expect(page.getByText(oneTaskProgress, { exact: true })).toBeVisible();
     await capture("goal-detail");
     await page.getByRole("checkbox").first().click();
     await expect(page.getByText("0%", { exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("checkbox").first()).not.toBeChecked();
     await page.getByRole("checkbox").first().click();
-    await expect(page.getByText("20%", { exact: true })).toBeVisible();
+    await expect(page.getByText(oneTaskProgress, { exact: true })).toBeVisible();
     await page.goto("/dashboard");
     await expect(
       page.getByRole("link", { name: title, exact: true }),
@@ -182,10 +224,11 @@ test("live password sign-in, refresh persistence, progress, sign-out, isolation,
     await capture("dashboard");
     // Scope every dashboard mutation to this run's disposable goal.
     await page.getByRole("button", { name: "Tasks", exact: true }).first().click();
-    const disposableTasks = page.locator("label").filter({ hasText: title }).getByRole("checkbox");
-    await expect(disposableTasks).toHaveCount(5);
+    const taskPanel = page.getByRole("heading", { name: "Your next small steps", exact: true }).locator("..");
+    const disposableTasks = taskPanel.locator("label").filter({ hasText: title }).getByRole("checkbox");
+    await expect(disposableTasks).toHaveCount(taskCount);
     const taskTitle = await disposableTasks.nth(1).locator("xpath=..").locator("strong").innerText();
-    const dashboardTask = page.locator("label").filter({ hasText: title })
+    const dashboardTask = taskPanel.locator("label").filter({ hasText: title })
       .filter({ has: page.getByText(taskTitle, { exact: true }) }).getByRole("checkbox");
     await dashboardTask.click();
     await expect(dashboardTask).toBeChecked();
@@ -195,7 +238,7 @@ test("live password sign-in, refresh persistence, progress, sign-out, isolation,
     await dashboardTask.click();
     await expect(dashboardTask).not.toBeChecked();
     await page.goto(goalPath);
-    await expect(page.getByText("20%", { exact: true })).toBeVisible();
+    await expect(page.getByText(oneTaskProgress, { exact: true })).toBeVisible();
     await signOut();
     await page.goto(goalPath);
     await signIn("B");
@@ -241,6 +284,14 @@ test("live password sign-in, refresh persistence, progress, sign-out, isolation,
       ).status(),
     ).toBe(404);
     await signOut();
+    if (adaptiveDevelopment && generatedPlan?.roadmap) {
+      mkdirSync("tmp", { recursive: true });
+      writeFileSync(join("tmp", testInfo.project.name + "-adaptive-result.json"), JSON.stringify({
+        scenario: longGoal ? "six-month Python portfolio" : "same-day database homework",
+        scope: generatedPlan.roadmap.scope, tasks: generatedPlan.tasks.length, phases: generatedPlan.roadmap.phases.length,
+        result: "passed", verified: ["exact tasks and metadata", "deadlines", "refresh", "editing", "completion", "sign-out", "ownership isolation", "disposable deletion"],
+      }, null, 2));
+    }
   } finally {
     if (goalPath) {
       // Clean up only this uniquely named disposable goal if a UI assertion failed.

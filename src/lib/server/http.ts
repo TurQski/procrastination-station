@@ -30,7 +30,7 @@ export function assertSameOrigin(request: Request) {
     throw new ApiError(403, "This request must come from the application.");
   }
 }
-export async function body<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
+export async function body<T>(request: Request, schema: z.ZodType<T>, maxBytes = 16_384): Promise<T> {
   assertSameOrigin(request);
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) throw new ApiError(415, "Send JSON data.");
   // Bound the stream, not just the untrusted Content-Length header.
@@ -42,7 +42,7 @@ export async function body<T>(request: Request, schema: z.ZodType<T>): Promise<T
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > 16_384) { await reader.cancel(); throw new ApiError(413, "Request is too large."); }
+    if (size > maxBytes) { await reader.cancel(); throw new ApiError(413, "Request is too large."); }
     text += decoder.decode(value, { stream: true });
   }
   text += decoder.decode();

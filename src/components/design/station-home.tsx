@@ -19,7 +19,8 @@ import {
   type Plan,
 } from "@/lib/planner";
 import { SavePlan } from "@/components/save-plan";
-import { PersonalizePlan } from "@/components/personalize-plan";
+import { AdaptivePlanning, emptyContext } from "@/components/adaptive-planning";
+import { RoadmapView } from "@/components/roadmap-view";
 
 export function StationHome() {
   const [goal, setGoal] = useState("");
@@ -31,6 +32,7 @@ export function StationHome() {
   const [generation, setGeneration] = useState(0);
   const [needsUpdate, setNeedsUpdate] = useState(false);
   const [planningMessage, setPlanningMessage] = useState("");
+  const [planningContext, setPlanningContext] = useState(emptyContext);
   const generated = result !== null;
   const plan = result?.goal || "Launch my personal website";
   function createPlan(date = targetDate, effort = minutes) {
@@ -224,9 +226,9 @@ export function StationHome() {
             <div className="section-intro">
               <div>
                 <div className="eyebrow">YOUR NEXT SMALL STEPS</div>
-                <h2 id="generated-plan-title">Your five-step plan.</h2>
+                <h2 id="generated-plan-title">{result.roadmap ? "Your personal roadmap." : "Your starter plan."}</h2>
                 <p>
-                  {result.minutes} minutes total · Aim for {result.targetDate}
+                  {result.tasks.reduce((sum, task) => sum + task.minutes, 0)} minutes {result.roadmap ? "across listed actions" : "total"} · Aim for {result.targetDate}
                 </p>
               </div>
             </div>
@@ -261,7 +263,7 @@ export function StationHome() {
                 </select>
               </div>
             </div>
-            <ol className="generated-tasks">
+            {result.roadmap ? <RoadmapView roadmap={result.roadmap} tasks={result.tasks}/> : <ol className="generated-tasks">
               {result.tasks.map((task, i) => (
                 <li key={task.title}>
                   <span className="step-number">
@@ -276,7 +278,7 @@ export function StationHome() {
                   </div>
                 </li>
               ))}
-            </ol>
+            </ol>}
             <p className="small-hint">
               {planningMessage ||
                 "A rule-based starting plan. Sign in and save to keep it; this preview disappears on refresh."}
@@ -300,11 +302,15 @@ export function StationHome() {
               </div>
             ) : (
               <>
-                <PersonalizePlan
+                <AdaptivePlanning
                   key={`ai-${generation}`}
                   plan={result}
+                  context={planningContext}
+                  onContext={setPlanningContext}
+                  deadlineConfirmed={!!targetDate}
                   onGenerated={(response) => {
                     setResult(response.plan);
+                    setTargetDate(response.plan.targetDate);
                     setPlanningMessage(response.message);
                     setSaved(false);
                     setGeneration((value) => value + 1);

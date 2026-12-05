@@ -9,7 +9,7 @@ export const planningInputSchema = z.object({
   startDate: date,
   minutes: z.number().int().min(15).max(600),
 }).strict();
-export const createGoalSchema = planningInputSchema.extend({ description: z.string().trim().max(4000).default(""), planToken: z.string().min(1).max(12000).optional() });
+export const createGoalSchema = planningInputSchema.extend({ description: z.string().trim().max(4000).default(""), planToken: z.string().min(1).max(56000).optional() });
 export const updateGoalSchema = z.object({
   title: z.string().trim().min(8).max(240).optional(),
   description: z.string().trim().max(4000).optional(),

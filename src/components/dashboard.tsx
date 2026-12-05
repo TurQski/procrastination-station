@@ -9,6 +9,8 @@ import { MomentumDashboard } from './design/momentum-dashboard';
 import { SignOut } from './sign-out';
 import { AuthPanel } from "./auth-panel";
 import { EditGoal } from "./edit-goal";
+import { RoadmapView } from "./roadmap-view";
+import { readRoadmap } from "@/lib/roadmap";
 
 function Gate<T>({ state, reload }: { state: Remote<T>; reload: () => Promise<void> }) {
   if (state.status === "loading") return <div className="state-card" role="status">Loading your goals…</div>;
@@ -28,6 +30,7 @@ export function GoalDetail({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editing, setEditing] = useState(false);
+  const roadmap = state.status === "ready" ? readRoadmap(state.data.goal.roadmap, state.data.goal.tasks.length) : null;
   async function toggle(taskId: string, completed: boolean) {
     setPending(taskId); setError("");
     try { await api(`/api/tasks/${taskId}`, { method: "PATCH", body: JSON.stringify({ completed }) }); await reload(); }
@@ -45,7 +48,7 @@ export function GoalDetail({ id }: { id: string }) {
       {error && <p role="alert" className="field-error">{error}</p>}
       {editing ? <EditGoal goal={state.data.goal} onSaved={async()=>{await reload();setEditing(false);}} onCancel={()=>setEditing(false)} onExpired={expire}/> : <div className="goal-detail-actions"><button className="secondary-button" disabled={!!pending} onClick={()=>setEditing(true)}>Edit goal</button></div>}
       <p className="small-hint" aria-live="polite">{pending && pending !== "delete" ? "Saving your progress…" : "Each checkbox saves automatically."}</p>
-      <ul className="saved-tasks">{state.data.goal.tasks.map((task) => <li key={task.id} className={task.completed ? "is-complete" : ""}><input type="checkbox" id={`task-${task.id}`} checked={task.completed} disabled={!!pending} onChange={(e) => void toggle(task.id, e.target.checked)} /><div><label htmlFor={`task-${task.id}`}>{task.title}</label><p>{task.description}</p><span className="task-meta">{task.estimated_minutes} min / Suggested {task.due_date}</span></div></li>)}</ul>
+      {roadmap ? <RoadmapView roadmap={roadmap} tasks={state.data.goal.tasks.map(task => ({ ...task, minutes: task.estimated_minutes, suggestedDate: task.due_date }))} pending={!!pending} onToggle={(taskId, completed) => void toggle(taskId, completed)}/> : <ul className="saved-tasks">{state.data.goal.tasks.map((task) => <li key={task.id} className={task.completed ? "is-complete" : ""}><input type="checkbox" id={`task-${task.id}`} checked={task.completed} disabled={!!pending} onChange={(e) => void toggle(task.id, e.target.checked)} /><div><label htmlFor={`task-${task.id}`}>{task.title}</label><p>{task.description}</p><span className="task-meta">{task.estimated_minutes} min / Suggested {task.due_date}</span></div></li>)}</ul>}
       <div className="delete-area">{confirmDelete ? <><p>Delete this goal and all its tasks? This cannot be undone.</p><button className="danger-button" disabled={!!pending} onClick={() => void remove()}>{pending === "delete" ? "Deleting…" : "Yes, delete this goal"}</button> <button className="text-button" disabled={!!pending} onClick={() => setConfirmDelete(false)}>Keep goal</button></> : <button className="text-button" disabled={!!pending} onClick={() => setConfirmDelete(true)}>Delete goal</button>}</div>
     </section>}
   </>;
